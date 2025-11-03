@@ -6,14 +6,21 @@ import json
 import os
 import win32gui
 import win32process
+from RecordScreen import FactorioRecorder  # Import the recorder
 
 class FactorioKeyLogger:
-    def __init__(self, output_file="factorio_keypresses.json"):
+    def __init__(self, output_file="factorio_keypresses.json", enable_recording=True, fps=60):
         self.output_file = output_file
         self.keypresses = []
         self.session_start = None
         self.is_logging = False
         self.factorio_pid = None
+        
+        # Screen recording integration
+        self.enable_recording = enable_recording
+        self.recorder = FactorioRecorder(fps=fps) if enable_recording else None
+        self.is_recording = False
+        self.was_focused = False
 
     def get_factorio_pid(self):
         """Return the PID of Factorio if running, else None"""
@@ -35,6 +42,37 @@ class FactorioKeyLogger:
         except Exception:
             pass
         return False
+
+    def handle_focus_change(self):
+        """Handle recording start/stop based on Factorio focus"""
+        if not self.enable_recording:
+            return
+        
+        is_focused = self.is_factorio_focused()
+        
+        # Start recording when Factorio gains focus
+        if is_focused and not self.was_focused:
+            if not self.is_recording:
+                print("\n🎮 Factorio gained focus - Starting recording...")
+                try:
+                    self.recorder.start_recording()
+                    self.is_recording = True
+                except Exception as e:
+                    print(f"Failed to start recording: {e}")
+        
+        # Pause recording when Factorio loses focus
+        elif not is_focused and self.was_focused:
+            if self.is_recording:
+                print("\n⏸️ Factorio lost focus - Pausing recording...")
+                self.recorder.pause()
+        
+        # Resume recording when Factorio regains focus
+        elif is_focused and self.was_focused:
+            if self.is_recording and self.recorder.paused:
+                print("\n▶️ Factorio regained focus - Resuming recording...")
+                self.recorder.resume()
+        
+        self.was_focused = is_focused
 
     def on_key_event(self, event):
         """Record key events only when Factorio is focused"""
@@ -81,10 +119,16 @@ class FactorioKeyLogger:
         print(f"Data saved to: {self.output_file}")
 
     def start_logging(self):
-        """Start logging keypresses only when Factorio is focused"""
-        print("Factorio Keypress Logger")
+        """Start logging keypresses and recording when Factorio is focused"""
+        print("Factorio Keypress Logger & Screen Recorder")
         print("=" * 40)
-        print("Waiting for Factorio to start...")
+        if self.enable_recording:
+            print("📹 Screen recording: ENABLED")
+            print("   - Recording starts when Factorio is focused")
+            print("   - Recording pauses when you switch away")
+        else:
+            print("📹 Screen recording: DISABLED")
+        print("\nWaiting for Factorio to start...")
         print("Press Ctrl+C to stop logging and save\n")
 
         # Wait for Factorio to start
@@ -105,19 +149,37 @@ class FactorioKeyLogger:
 
         try:
             while True:
+                # Check if Factorio is still running
                 if not self.get_factorio_pid():
                     print("\nFactorio closed. Saving log...")
                     break
-                time.sleep(1)
+                
+                # Handle recording based on focus
+                self.handle_focus_change()
+                
+                time.sleep(0.5)  # Check focus twice per second
 
+            # Cleanup
             self.is_logging = False
             keyboard.unhook_all()
+            
+            if self.is_recording:
+                print("\n🎬 Stopping recording...")
+                self.recorder.stop()
+                self.is_recording = False
+            
             self.save_session()
 
         except KeyboardInterrupt:
             print("\n\nStopping logger...")
             self.is_logging = False
             keyboard.unhook_all()
+            
+            if self.is_recording:
+                print("\n🎬 Stopping recording...")
+                self.recorder.stop()
+                self.is_recording = False
+            
             self.save_session()
 
 def analyze_session(filename="factorio_keypresses.json"):
@@ -148,8 +210,16 @@ def analyze_session(filename="factorio_keypresses.json"):
 
 if __name__ == "__main__":
     import sys
+    
     if len(sys.argv) > 1 and sys.argv[1] == "analyze":
         analyze_session()
+    elif len(sys.argv) > 1 and sys.argv[1] == "no-record":
+        # Run without screen recording
+        logger = FactorioKeyLogger(enable_recording=False)
+        logger.start_logging()
     else:
-        logger = FactorioKeyLogger()
+        # Run with screen recording (default)
+        # Optional: specify FPS as second argument
+        fps = int(sys.argv[2]) if len(sys.argv) > 2 else 60
+        logger = FactorioKeyLogger(enable_recording=True, fps=fps)
         logger.start_logging()

@@ -1,0 +1,7 @@
+*.avi
+factorio_keypresses.json
+
+__pycache__/*
+
+.vscode/*
+.vscode/settings.json
